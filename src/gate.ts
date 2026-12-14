@@ -27,7 +27,32 @@ export async function headSha(d: Deps, pr: PrRef): Promise<string> {
   return String(out.headRefOid);
 }
 
-/** Runs a fresh, non-interactive reviewer session pinned to the PR head and records its verdict as a receipt. */
+/**
+ * A runaway reviewer must not fill the disk: a stored review is at most this many UTF-16 code units (what a string's
+ * length counts), plus the line that marks the cut.
+ */
+const MAX_REVIEW_CHARS = 1_000_000;
+
+const highSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
+const lowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
+/**
+ * The text as it is or, past the limit, its first and last halves around a line saying how many code units were cut.
+ * An edge that would fall inside a surrogate pair moves off it, so no half of a character is stored.
+ */
+function bounded(text: string): string {
+  if (text.length <= MAX_REVIEW_CHARS) return text;
+  const half = MAX_REVIEW_CHARS / 2;
+  const headEnd = highSurrogate(text.charCodeAt(half - 1)) ? half - 1 : half;
+  const tailStart = text.length - half + (lowSurrogate(text.charCodeAt(text.length - half)) ? 1 : 0);
+  return `${text.slice(0, headEnd)}\n[... ${tailStart - headEnd} characters cut ...]\n${text.slice(tailStart)}`;
+}
+
+/**
+ * Runs a fresh, non-interactive reviewer session pinned to the PR head and records its verdict as a receipt. The
+ * reviewer's session is not saved and its checkout is deleted, so the receipt (or, without a verdict, the diagnostic
+ * file) keeps the output, whole up to MAX_REVIEW_CHARS: nothing else does.
+ */
 export async function review(
   d: Deps,
   prId: string,
@@ -55,7 +80,7 @@ export async function review(
     if (res.code !== 0 || scan.kind !== "verdict") {
       const name = `${pr.id.replaceAll("/", "__").replace("#", "_")}@${sha}-${randomUUID()}.noverdict.txt`;
       const diagnostic = join(d.store.root, "receipts", name);
-      writeFileSync(diagnostic, res.stdout.split(/\r?\n/).slice(-200).join("\n"), { flag: "wx", mode: 0o600 });
+      writeFileSync(diagnostic, bounded(res.stdout), { flag: "wx", mode: 0o600 });
       const reason =
         res.code !== 0
           ? `reviewer exited ${res.code}${res.stderr.trim() ? `: ${res.stderr.trim()}` : ""}`
@@ -71,7 +96,7 @@ export async function review(
       verdict,
       model: hook ? "hook" : (model ?? "default"),
       at: d.now(),
-      summary: res.stdout.trim().slice(-4000),
+      summary: bounded(res.stdout.trim()),
     });
     d.usage.record({ name: "dori.review_completed", verdict });
     return { verdict, sha };
