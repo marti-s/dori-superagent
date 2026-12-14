@@ -60,8 +60,8 @@ export type ReviewReceipt = {
   model: string;
   at: number;
   /**
-   * The reviewer's output with its VERDICT line, whole up to 1,000,000 characters; past that the middle is cut and the
-   * cut is marked. Receipts written earlier hold only its last 4,000 characters.
+   * The reviewer's output with its VERDICT line, whole up to 1,000,000 UTF-16 code units; past that the middle is cut
+   * and the cut is marked. Receipts written earlier hold only its last 4,000 characters.
    */
   summary: string;
 };

@@ -54,6 +54,8 @@ export class Store {
 
   private writeJson(path: string, value: unknown, mode = 0o666): void {
     const tmp = `${path}.${process.pid}.tmp`;
+    // The mode applies only to a file this write creates, so a leftover tmp file would keep its own.
+    rmSync(tmp, { force: true });
     writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode });
     renameSync(tmp, path);
   }

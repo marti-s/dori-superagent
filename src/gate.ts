@@ -27,14 +27,25 @@ export async function headSha(d: Deps, pr: PrRef): Promise<string> {
   return String(out.headRefOid);
 }
 
-/** A runaway reviewer must not fill the disk: a stored review is at most this long, plus the line that marks the cut. */
+/**
+ * A runaway reviewer must not fill the disk: a stored review is at most this many UTF-16 code units (what a string's
+ * length counts), plus the line that marks the cut.
+ */
 const MAX_REVIEW_CHARS = 1_000_000;
 
-/** The text as it is or, past the limit, its first and last halves around a line saying how much was cut. */
+const highSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
+const lowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+
+/**
+ * The text as it is or, past the limit, its first and last halves around a line saying how many code units were cut.
+ * An edge that would fall inside a surrogate pair moves off it, so no half of a character is stored.
+ */
 function bounded(text: string): string {
   if (text.length <= MAX_REVIEW_CHARS) return text;
   const half = MAX_REVIEW_CHARS / 2;
-  return `${text.slice(0, half)}\n[... ${text.length - MAX_REVIEW_CHARS} characters cut ...]\n${text.slice(-half)}`;
+  const headEnd = highSurrogate(text.charCodeAt(half - 1)) ? half - 1 : half;
+  const tailStart = text.length - half + (lowSurrogate(text.charCodeAt(text.length - half)) ? 1 : 0);
+  return `${text.slice(0, headEnd)}\n[... ${tailStart - headEnd} characters cut ...]\n${text.slice(tailStart)}`;
 }
 
 /**
