@@ -52,9 +52,9 @@ export class Store {
     return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as T) : undefined;
   }
 
-  private writeJson(path: string, value: unknown): void {
+  private writeJson(path: string, value: unknown, mode = 0o666): void {
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode });
     renameSync(tmp, path);
   }
 
@@ -148,8 +148,9 @@ export class Store {
     return join(this.root, "receipts", `${pr.replaceAll("/", "__").replace("#", "_")}@${sha}.json`);
   }
 
+  /** Private like the no-verdict diagnostic: the receipt carries the review text. */
   saveReceipt(r: ReviewReceipt): void {
-    this.writeJson(this.receiptPath(r.pr, r.sha), r);
+    this.writeJson(this.receiptPath(r.pr, r.sha), r, 0o600);
   }
 
   /** A failed review at this head must not leave an earlier receipt that the merge gate would still trust. */

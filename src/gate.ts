@@ -27,10 +27,20 @@ export async function headSha(d: Deps, pr: PrRef): Promise<string> {
   return String(out.headRefOid);
 }
 
+/** A runaway reviewer must not fill the disk: a stored review is at most this long, plus the line that marks the cut. */
+const MAX_REVIEW_CHARS = 1_000_000;
+
+/** The text as it is or, past the limit, its first and last halves around a line saying how much was cut. */
+function bounded(text: string): string {
+  if (text.length <= MAX_REVIEW_CHARS) return text;
+  const half = MAX_REVIEW_CHARS / 2;
+  return `${text.slice(0, half)}\n[... ${text.length - MAX_REVIEW_CHARS} characters cut ...]\n${text.slice(-half)}`;
+}
+
 /**
  * Runs a fresh, non-interactive reviewer session pinned to the PR head and records its verdict as a receipt. The
  * reviewer's session is not saved and its checkout is deleted, so the receipt (or, without a verdict, the diagnostic
- * file) keeps the whole output: nothing else does.
+ * file) keeps the output, whole up to MAX_REVIEW_CHARS: nothing else does.
  */
 export async function review(
   d: Deps,
@@ -59,7 +69,7 @@ export async function review(
     if (res.code !== 0 || scan.kind !== "verdict") {
       const name = `${pr.id.replaceAll("/", "__").replace("#", "_")}@${sha}-${randomUUID()}.noverdict.txt`;
       const diagnostic = join(d.store.root, "receipts", name);
-      writeFileSync(diagnostic, res.stdout, { flag: "wx", mode: 0o600 });
+      writeFileSync(diagnostic, bounded(res.stdout), { flag: "wx", mode: 0o600 });
       const reason =
         res.code !== 0
           ? `reviewer exited ${res.code}${res.stderr.trim() ? `: ${res.stderr.trim()}` : ""}`
@@ -75,7 +85,7 @@ export async function review(
       verdict,
       model: hook ? "hook" : (model ?? "default"),
       at: d.now(),
-      summary: res.stdout.trim(),
+      summary: bounded(res.stdout.trim()),
     });
     d.usage.record({ name: "dori.review_completed", verdict });
     return { verdict, sha };

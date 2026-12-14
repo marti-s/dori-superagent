@@ -129,7 +129,7 @@ describe("review verdict parsing", () => {
     expect(d.store.receipt("o/r#60", head)).toBeUndefined();
   });
 
-  test("a review longer than 4,000 characters is kept whole in the receipt; the verdict is scanned as before", async () => {
+  test("a review longer than 4,000 characters is kept whole in a private receipt; the verdict is scanned as before", async () => {
     const { w, d } = setup();
     gh(w, []);
     const findings = Array.from({ length: 200 }, (_, i) => `HIGH src/a.ts:${i + 1} finding ${i + 1} of the review`);
@@ -138,6 +138,34 @@ describe("review verdict parsing", () => {
     w.reviewer = () => ({ code: 0, stdout });
     expect((await review(d, "o/r#61")).verdict).toBe("BLOCK");
     expect(d.store.receipt("o/r#61", head)).toMatchObject({ verdict: "BLOCK", summary: stdout });
+    expect(statSync(join(d.store.root, "receipts", `o__r_61@${head}.json`)).mode & 0o777).toBe(0o600);
+  });
+
+  test("past 1,000,000 characters the receipt and the diagnostic keep head and tail and say how much was cut", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+    const first = "HIGH src/a.ts:1 first finding\n";
+    const long = `${first}${"x".repeat(1_200_000)}`;
+    const kept = (text: string, whole: string, last: string) => ({
+      bounded: text.length < 1_000_200,
+      head: text.startsWith(first),
+      tail: text.endsWith(last),
+      cut: text.includes(String(whole.length - 1_000_000)),
+    });
+    const all = { bounded: true, head: true, tail: true, cut: true };
+
+    const reviewed = `${long}\nVERDICT: BLOCK`;
+    w.reviewer = () => ({ code: 0, stdout: reviewed });
+    expect((await review(d, "o/r#62")).verdict).toBe("BLOCK");
+    expect(kept(d.store.receipt("o/r#62", head)?.summary ?? "", reviewed, "\nVERDICT: BLOCK")).toEqual(all);
+
+    const stopped = `${long}\nthe reviewer stopped here`;
+    w.reviewer = () => ({ code: 0, stdout: stopped });
+    await expect(review(d, "o/r#63")).rejects.toThrow("no VERDICT");
+    const files = readdirSync(join(d.store.root, "receipts")).filter((n) => n.startsWith("o__r_63@"));
+    expect(files).toHaveLength(1);
+    const diagnostic = readFileSync(join(d.store.root, "receipts", files[0]!), "utf8");
+    expect(kept(diagnostic, stopped, "\nthe reviewer stopped here")).toEqual(all);
   });
 
   test("exit 0 without a VERDICT line: the whole stdout is kept privately, no receipt", async () => {
