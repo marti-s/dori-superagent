@@ -129,7 +129,18 @@ describe("review verdict parsing", () => {
     expect(d.store.receipt("o/r#60", head)).toBeUndefined();
   });
 
-  test("exit 0 without a VERDICT line: bounded stdout tail kept privately, no receipt", async () => {
+  test("a review longer than 4,000 characters is kept whole in the receipt; the verdict is scanned as before", async () => {
+    const { w, d } = setup();
+    gh(w, []);
+    const findings = Array.from({ length: 200 }, (_, i) => `HIGH src/a.ts:${i + 1} finding ${i + 1} of the review`);
+    const stdout = ["Example:", "VERDICT: CLEAR", "", ...findings, "VERDICT: BLOCK"].join("\n");
+    expect(stdout.length).toBeGreaterThan(4000);
+    w.reviewer = () => ({ code: 0, stdout });
+    expect((await review(d, "o/r#61")).verdict).toBe("BLOCK");
+    expect(d.store.receipt("o/r#61", head)).toMatchObject({ verdict: "BLOCK", summary: stdout });
+  });
+
+  test("exit 0 without a VERDICT line: the whole stdout is kept privately, no receipt", async () => {
     const { w, d } = setup();
     gh(w, []);
     const lines = Array.from({ length: 205 }, (_, i) => `line-${i + 1}`);
@@ -148,11 +159,11 @@ describe("review verdict parsing", () => {
     expect(failure.message).toContain("no VERDICT");
     expect(failure.message).toContain(diagnostic);
     expect(statSync(diagnostic).mode & 0o777).toBe(0o600);
-    expect(readFileSync(diagnostic, "utf8").split("\n")).toEqual(lines.slice(5));
+    expect(readFileSync(diagnostic, "utf8")).toBe(lines.join("\n"));
     expect(d.store.receipt("o/r#8", head)).toBeUndefined();
   });
 
-  test("nonzero exit without a VERDICT line: stdout tail kept too, exit code in the error, no receipt", async () => {
+  test("nonzero exit without a VERDICT line: stdout kept too, exit code in the error, no receipt", async () => {
     const { w, d } = setup();
     gh(w, []);
     w.reviewer = () => ({ code: 9, stdout: "partial reviewer output" });

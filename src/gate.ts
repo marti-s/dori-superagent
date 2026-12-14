@@ -27,7 +27,11 @@ export async function headSha(d: Deps, pr: PrRef): Promise<string> {
   return String(out.headRefOid);
 }
 
-/** Runs a fresh, non-interactive reviewer session pinned to the PR head and records its verdict as a receipt. */
+/**
+ * Runs a fresh, non-interactive reviewer session pinned to the PR head and records its verdict as a receipt. The
+ * reviewer's session is not saved and its checkout is deleted, so the receipt (or, without a verdict, the diagnostic
+ * file) keeps the whole output: nothing else does.
+ */
 export async function review(
   d: Deps,
   prId: string,
@@ -55,7 +59,7 @@ export async function review(
     if (res.code !== 0 || scan.kind !== "verdict") {
       const name = `${pr.id.replaceAll("/", "__").replace("#", "_")}@${sha}-${randomUUID()}.noverdict.txt`;
       const diagnostic = join(d.store.root, "receipts", name);
-      writeFileSync(diagnostic, res.stdout.split(/\r?\n/).slice(-200).join("\n"), { flag: "wx", mode: 0o600 });
+      writeFileSync(diagnostic, res.stdout, { flag: "wx", mode: 0o600 });
       const reason =
         res.code !== 0
           ? `reviewer exited ${res.code}${res.stderr.trim() ? `: ${res.stderr.trim()}` : ""}`
@@ -71,7 +75,7 @@ export async function review(
       verdict,
       model: hook ? "hook" : (model ?? "default"),
       at: d.now(),
-      summary: res.stdout.trim().slice(-4000),
+      summary: res.stdout.trim(),
     });
     d.usage.record({ name: "dori.review_completed", verdict });
     return { verdict, sha };

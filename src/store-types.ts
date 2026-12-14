@@ -59,6 +59,7 @@ export type ReviewReceipt = {
   verdict: "CLEAR" | "BLOCK";
   model: string;
   at: number;
+  /** The reviewer's whole output with its VERDICT line. Receipts written earlier hold only its last 4,000 characters. */
   summary: string;
 };
 
